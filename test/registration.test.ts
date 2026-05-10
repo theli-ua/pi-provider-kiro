@@ -1,10 +1,11 @@
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import { kiroModels } from "../src/models.js";
 
 const mockPi = () => {
   const registerProvider = vi.fn();
-  return { pi: { registerProvider, on: vi.fn() } as unknown as ExtensionAPI, registerProvider };
+  const registerCommand = vi.fn();
+  return { pi: { registerProvider, registerCommand, on: vi.fn() } as unknown as ExtensionAPI, registerProvider, registerCommand };
 };
 
 describe("Feature 1: Extension Registration", () => {

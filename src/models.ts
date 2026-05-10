@@ -1,6 +1,6 @@
 // Feature 2: Model Definitions
 
-import type { Api, Model } from "@mariozechner/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { KiroModel } from "./api.js";
 
 // Known model IDs that support extended thinking (reasoning)

@@ -1,7 +1,7 @@
 // ABOUTME: Kiro API client for fetching models and usage limits.
 // ABOUTME: Replaces hardcoded model list with dynamic fetch from ListAvailableModels.
 
-import type { OAuthCredentials } from "@mariozechner/pi-ai";
+import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import type { KiroCredentials } from "./oauth.js";
 
 const JSON_HEADERS = {

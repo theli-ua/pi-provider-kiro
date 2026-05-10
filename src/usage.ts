@@ -1,7 +1,7 @@
 // ABOUTME: Fetches Kiro account usage via AmazonCodeWhispererService.GetUsageLimits.
 // ABOUTME: Maps the backend response into pi's generic OAuthProviderUsage shape for /settings.
 
-import type { OAuthCredentials } from "@mariozechner/pi-ai";
+import type { OAuthCredentials } from "@earendil-works/pi-ai";
 import type { KiroCredentials } from "./oauth.js";
 
 const USAGE_ENDPOINT = "https://q.{region}.amazonaws.com/";
@@ -285,4 +285,90 @@ export async function fetchKiroUsage(credentials: OAuthCredentials): Promise<Kir
     usageBuckets,
     raw: raw as Record<string, unknown>,
   };
+}
+
+/**
+ * Formats a date as MM/DD (e.g., "06/01").
+ */
+function formatDateMMDD(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${month}/${day}`;
+}
+
+/**
+ * Formats a reset date for display. If daysUntilReset is provided,
+ * calculates the date from the current date plus those days.
+ */
+function formatResetDate(resetAt?: string, daysUntilReset?: number): string {
+  if (resetAt) {
+    const date = new Date(resetAt);
+    return formatDateMMDD(date);
+  } else if (daysUntilReset !== undefined) {
+    const date = new Date();
+    date.setDate(date.getDate() + daysUntilReset);
+    return formatDateMMDD(date);
+  }
+  return "N/A";
+}
+
+/**
+ * Formats a percentage bar of fixed width (80 chars).
+ */
+function formatProgressBar(percentage: number, width = 80): string {
+  const filled = Math.round((percentage / 100) * width);
+  const clamped = Math.max(0, Math.min(width, filled));
+  const empty = width - clamped;
+  return "█".repeat(clamped) + "░".repeat(empty);
+}
+
+/**
+ * Formats Kiro usage for CLI display, matching kiro-cli output format.
+ * Returns formatted string ready for printing.
+ */
+export function formatUsageDisplay(usage: KiroProviderUsage): string {
+  const lines: string[] = [];
+
+  // Header line: "Estimated Usage | resets on 06/01 | KIRO FREE"
+  const resetDate = formatResetDate(usage.resetAt, usage.daysUntilReset);
+  const subscription = usage.subscriptionTitle || "KIRO";
+  lines.push(`Estimated Usage | resets on ${resetDate} | ${subscription}`);
+
+  // Usage lines - prefer CREDIT bucket, or first bucket available
+  const creditBucket = usage.usageBuckets?.find((b) => b.resourceType === "CREDIT" || b.label === "Credits");
+  const primaryBucket = creditBucket || usage.usageBuckets?.[0];
+
+  if (primaryBucket) {
+    // Parse used and limit for percentage calculation
+    const used = parseFloat(primaryBucket.usedDisplay);
+    const limit = primaryBucket.limitDisplay ? parseFloat(primaryBucket.limitDisplay) : 0;
+    const hasLimit = !isNaN(limit) && limit > 0;
+
+    // Line like: "Credits (48.66 of 50 covered in plan)"
+    const label = primaryBucket.label || "Credits";
+    const limitText = hasLimit ? ` of ${primaryBucket.limitDisplay} covered in plan` : "";
+    lines.push(`${label} (${primaryBucket.usedDisplay}${limitText})`);
+
+    // Progress bar with percentage on the same line (matches kiro-cli)
+    if (hasLimit) {
+      const percentage = Math.min(100, Math.max(0, (used / limit) * 100));
+      const pctDisplay = percentage.toFixed(0);
+      lines.push(`${formatProgressBar(percentage)} ${pctDisplay}%`);
+      lines.push(""); // Empty line after bar
+    }
+  }
+
+  // Overages line
+  if (usage.overageStatus) {
+    const status = usage.overageStatus.charAt(0).toUpperCase() + usage.overageStatus.slice(1).toLowerCase();
+    lines.push(`Overages: ${status}`);
+    lines.push("");
+  }
+
+  // Footer with manage URL
+  if (usage.manageUrl) {
+    lines.push(`To manage your plan or configure overages navigate to ${usage.manageUrl}`);
+  }
+
+  return lines.join("\n");
 }
