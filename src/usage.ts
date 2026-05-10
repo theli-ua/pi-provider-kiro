@@ -323,6 +323,25 @@ function formatProgressBar(percentage: number, width = 80): string {
 }
 
 /**
+ * Formats a compact credit usage string for the status bar.
+ * e.g. "48.66/50 credits" or "48.66 credits (no limit)"
+ */
+export function formatUsageCompact(usage: KiroProviderUsage): string | undefined {
+  const creditBucket = usage.usageBuckets?.find((b) => b.resourceType === "CREDIT" || b.label === "Credits");
+  const primaryBucket = creditBucket || usage.usageBuckets?.[0];
+
+  if (!primaryBucket) return undefined;
+
+  const used = primaryBucket.usedDisplay;
+  const limit = primaryBucket.limitDisplay;
+
+  if (limit) {
+    return `${used}/${limit} credits`;
+  }
+  return `${used} credits`;
+}
+
+/**
  * Formats Kiro usage for CLI display, matching kiro-cli output format.
  * Returns formatted string ready for printing.
  */

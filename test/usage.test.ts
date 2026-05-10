@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KiroProviderUsage } from "../src/usage.js";
-import { fetchKiroUsage, formatUsageDisplay } from "../src/usage.js";
+import { fetchKiroUsage, formatUsageCompact, formatUsageDisplay } from "../src/usage.js";
 
 const creds = {
   access: "access-token",
@@ -253,5 +253,65 @@ describe("formatUsageDisplay", () => {
     const output = formatUsageDisplay(usage);
     expect(output).toContain("Credits (48.66 of 50 covered in plan)");
     expect(output).not.toContain("Tokens (5000");
+  });
+});
+
+describe("formatUsageCompact", () => {
+  it("formats with limit — e.g. '48.66/50 credits'", () => {
+    const usage: KiroProviderUsage = {
+      usageBuckets: [
+        {
+          id: "CREDIT",
+          label: "Credits",
+          resourceType: "CREDIT",
+          usedDisplay: "48.66",
+          limitDisplay: "50",
+        },
+      ],
+    };
+
+    expect(formatUsageCompact(usage)).toBe("48.66/50 credits");
+  });
+
+  it("formats without limit — e.g. '48.66 credits'", () => {
+    const usage: KiroProviderUsage = {
+      usageBuckets: [
+        {
+          id: "CREDIT",
+          label: "Credits",
+          resourceType: "CREDIT",
+          usedDisplay: "48.66",
+        },
+      ],
+    };
+
+    expect(formatUsageCompact(usage)).toBe("48.66 credits");
+  });
+
+  it("returns undefined when no buckets", () => {
+    expect(formatUsageCompact({})).toBeUndefined();
+  });
+
+  it("prefers CREDIT bucket over others", () => {
+    const usage: KiroProviderUsage = {
+      usageBuckets: [
+        {
+          id: "TOKEN",
+          label: "Tokens",
+          resourceType: "TOKEN",
+          usedDisplay: "5000",
+          limitDisplay: "100000",
+        },
+        {
+          id: "CREDIT",
+          label: "Credits",
+          resourceType: "CREDIT",
+          usedDisplay: "1.5",
+          limitDisplay: "50",
+        },
+      ],
+    };
+
+    expect(formatUsageCompact(usage)).toBe("1.5/50 credits");
   });
 });

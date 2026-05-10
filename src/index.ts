@@ -10,7 +10,56 @@ import type { KiroCredentials } from "./oauth.js";
 import { loginKiro, modelsCache, refreshKiroToken } from "./oauth.js";
 import { streamKiro } from "./stream.js";
 import type { KiroProviderUsage } from "./usage.js";
-import { fetchKiroUsage, formatUsageDisplay } from "./usage.js";
+import { fetchKiroUsage, formatUsageCompact, formatUsageDisplay } from "./usage.js";
+
+// Cached usage data — refreshed at most once every 5 minutes
+let usageCache: { data: KiroProviderUsage; timestamp: number } | undefined;
+const USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Fetches Kiro usage with caching. Returns cached data if fetched recently.
+ */
+async function getCachedUsage(credentials: OAuthCredentials): Promise<KiroProviderUsage | undefined> {
+  const now = Date.now();
+  if (usageCache && now - usageCache.timestamp < USAGE_CACHE_TTL_MS) {
+    return usageCache.data;
+  }
+  try {
+    const usage = await fetchKiroUsage(credentials);
+    usageCache = { data: usage, timestamp: now };
+    return usage;
+  } catch {
+    // If we have stale cache, return it rather than nothing
+    return usageCache?.data;
+  }
+}
+
+/**
+ * Updates the status bar with Kiro credit usage.
+ * Only shows when a Kiro model is active.
+ */
+async function updateStatusBar(ctx: { model: Model<Api> | undefined; modelRegistry: { authStorage: { get: (provider: string) => { type: string } | undefined } }; ui: { setStatus: (key: string, text: string | undefined) => void } }): Promise<void> {
+  // Only show for Kiro models
+  if (ctx.model?.provider !== "kiro") {
+    ctx.ui.setStatus("kiro", undefined);
+    return;
+  }
+
+  const credential = ctx.modelRegistry.authStorage.get("kiro");
+  if (!credential || credential.type !== "oauth") {
+    ctx.ui.setStatus("kiro", undefined);
+    return;
+  }
+
+  // credential is OAuthCredential at this point (has access, refresh, expires)
+  const usage = await getCachedUsage(credential as unknown as OAuthCredentials);
+  if (!usage) {
+    ctx.ui.setStatus("kiro", undefined);
+    return;
+  }
+  const compact = formatUsageCompact(usage);
+  ctx.ui.setStatus("kiro", compact);
+}
 
 /**
  * Displays Kiro usage information in the terminal.
@@ -45,6 +94,12 @@ export default function (pi: ExtensionAPI) {
   // Capture ctx for the custom TUI login component
   pi.on("session_start", async (_event, ctx) => {
     setExtensionContext(ctx);
+    await updateStatusBar(ctx);
+  });
+
+  // Update status bar when model changes
+  pi.on("model_select", async (_event, ctx) => {
+    await updateStatusBar(ctx);
   });
   pi.registerProvider("kiro", {
     baseUrl: "https://q.us-east-1.amazonaws.com/generateAssistantResponse",
