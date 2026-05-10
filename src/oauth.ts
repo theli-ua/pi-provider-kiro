@@ -7,9 +7,10 @@
 // When no existing credentials are found (no Kiro IDE, no kiro-cli), falls back
 // to the interactive login flow in login.ts (Feature 10).
 
-import type { OAuthCredentials, OAuthLoginCallbacks } from "@mariozechner/pi-ai";
+import type { Api, Model, OAuthCredentials, OAuthLoginCallbacks } from "@mariozechner/pi-ai";
 import { getKiroIdeCredentials, getKiroIdeCredentialsAllowExpired } from "./kiro-ide.js";
 import { interactiveLogin, loginViaKiroCli } from "./login.js";
+import { fetchKiroModels, resolveApiRegion } from "./models.js";
 
 export const SSO_OIDC_ENDPOINT = "https://oidc.us-east-1.amazonaws.com";
 export const BUILDER_ID_START_URL = "https://view.awsapps.com/start";
@@ -106,7 +107,10 @@ export async function loginKiro(
   }
 
   // Fall back to interactive login (Feature 10)
-  return interactiveLogin(callbacks);
+  const result = await interactiveLogin(callbacks);
+  // Populate models cache after successful login
+  void populateModelsCache(result);
+  return result;
 }
 
 /**
@@ -120,6 +124,24 @@ export async function loginKiroBuilderID(callbacks: OAuthLoginCallbacks): Promis
 // Token refresh buffer (5 minutes) baked into our expires timestamps at creation time.
 // The actual AWS token is valid for this much longer than credentials.expires indicates.
 const EXPIRES_BUFFER_MS = 5 * 60 * 1000;
+
+// Cache for fetched models (keyed by API region)
+export const modelsCache = new Map<string, Model<Api>[]>();
+
+/**
+ * Populate the models cache by fetching from the Kiro API.
+ * Called after successful login/refresh to get the latest model list.
+ */
+export async function populateModelsCache(credentials: OAuthCredentials): Promise<void> {
+  try {
+    const apiRegion = resolveApiRegion((credentials as KiroCredentials).region);
+    const models = await fetchKiroModels(credentials, apiRegion);
+    modelsCache.set(apiRegion, models);
+  } catch (error) {
+    // Silently fail - models will fall back to static list
+    console.warn(`[pi-provider-kiro] Failed to fetch models from API: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 export async function refreshKiroToken(credentials: OAuthCredentials): Promise<OAuthCredentials> {
   const { getKiroCliCredentials, getKiroCliCredentialsAllowExpired, saveKiroCliCredentials, getKiroCliSocialToken } =
@@ -144,6 +166,9 @@ export async function refreshKiroToken(credentials: OAuthCredentials): Promise<O
 
     // Layer 2: Write refreshed tokens back to kiro-cli's SQLite DB so both stay in sync.
     saveKiroCliCredentials(refreshed as KiroCredentials);
+
+    // Populate models cache after successful refresh
+    void populateModelsCache(refreshed);
 
     return refreshed;
   } catch (refreshError) {

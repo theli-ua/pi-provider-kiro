@@ -1,20 +1,28 @@
 // ABOUTME: Stream recovery helpers and Kiro-specific error classification.
 // ABOUTME: Keeps provider-local retry logic limited to auth refresh and stream quirks.
 
-import { kiroModels } from "./models.js";
-
 // kiro-cli uses 5-minute read/operation timeouts (DEFAULT_TIMEOUT_DURATION)
 // and 5-minute stalled stream grace period. 90s matches the TUI's
 // INITIAL_RESPONSE_TIMEOUT_MS for the first event from the backend.
 export const FIRST_TOKEN_TIMEOUT = 90_000;
+
+// Opus models get longer timeout due to reasoning overhead
+const OPUS_TIMEOUT = 180_000;
+
+// Models with extended first token timeout (Opus models with reasoning)
+const EXTENDED_TIMEOUT_MODELS = new Set([
+  "claude-opus-4-7",
+  "claude-opus-4-6",
+  "claude-opus-4-6-1m",
+  "claude-opus-4-5",
+]);
 
 export function firstTokenTimeoutForModel(modelId: string): number {
   // Allow test overrides via retryConfig.firstTokenTimeoutMs
   if (retryConfig.firstTokenTimeoutMs !== FIRST_TOKEN_TIMEOUT) {
     return retryConfig.firstTokenTimeoutMs;
   }
-  const model = kiroModels.find((m) => m.id === modelId);
-  return model?.firstTokenTimeout ?? FIRST_TOKEN_TIMEOUT;
+  return EXTENDED_TIMEOUT_MODELS.has(modelId) ? OPUS_TIMEOUT : FIRST_TOKEN_TIMEOUT;
 }
 
 // Mutable config for values that tests need to override

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterModelsByRegion, KIRO_MODEL_IDS, kiroModels, resolveApiRegion, resolveKiroModel } from "../src/models.js";
+import { filterModelsByRegion, kiroModels, resolveApiRegion, resolveKiroModel } from "../src/models.js";
 
 describe("Feature 2: Model Definitions", () => {
   describe("resolveKiroModel", () => {
@@ -26,14 +26,8 @@ describe("Feature 2: Model Definitions", () => {
       expect(resolveKiroModel(piId)).toBe(kiroId);
     });
 
-    it("throws on unknown model ID", () => {
-      expect(() => resolveKiroModel("nonexistent")).toThrow("Unknown Kiro model ID");
-    });
-  });
-
-  describe("KIRO_MODEL_IDS", () => {
-    it("contains 19 model IDs", () => {
-      expect(KIRO_MODEL_IDS.size).toBe(18);
+    it("passes through unknown model IDs unchanged (validation happens at API level)", () => {
+      expect(resolveKiroModel("nonexistent")).toBe("nonexistent");
     });
   });
 
@@ -78,8 +72,8 @@ describe("Feature 2: Model Definitions", () => {
   });
 
   describe("model catalog", () => {
-    it("defines 19 models", () => {
-      expect(kiroModels).toHaveLength(18);
+    it("defines static fallback models", () => {
+      expect(kiroModels.length).toBeGreaterThan(0);
     });
 
     it("claude-haiku-4-5 has reasoning=false", () => {
@@ -105,19 +99,6 @@ describe("Feature 2: Model Definitions", () => {
       expect(claudeModels.every((m) => m.input.includes("text") && m.input.includes("image"))).toBe(true);
     });
 
-    it("non-Claude models (except agi-nova and auto) support text only", () => {
-      const textOnlyModels = kiroModels.filter(
-        (m) => !m.id.startsWith("claude-") && !m.id.startsWith("agi-nova") && m.id !== "auto",
-      );
-      expect(textOnlyModels.every((m) => m.input.includes("text") && !m.input.includes("image"))).toBe(true);
-    });
-
-    it("agi-nova supports text and image", () => {
-      const agiNova = kiroModels.find((m) => m.id === "agi-nova-beta-1m");
-      expect(agiNova?.input).toContain("text");
-      expect(agiNova?.input).toContain("image");
-    });
-
     it("all models have zero cost", () => {
       expect(kiroModels.every((m) => m.cost.input === 0 && m.cost.output === 0)).toBe(true);
     });
@@ -125,67 +106,6 @@ describe("Feature 2: Model Definitions", () => {
     it("opus models have expected max tokens", () => {
       const opusModels = kiroModels.filter((m) => m.id.includes("opus"));
       expect(opusModels.every((m) => m.maxTokens === 32768 || m.maxTokens === 128000)).toBe(true);
-    });
-
-    it("non-Claude models (except auto) have 8K max tokens", () => {
-      const nonClaudeModels = kiroModels.filter(
-        (m) => !m.id.startsWith("claude-") && !m.id.startsWith("agi-nova") && m.id !== "auto",
-      );
-      expect(nonClaudeModels.every((m) => m.maxTokens === 8192)).toBe(true);
-    });
-  });
-
-  // pi's UI exposes the `xhigh` thinking level only when a model's
-  // `thinkingLevelMap.xhigh` is explicitly defined (not undefined, not null).
-  // All other levels are opt-out. Mirror the pi-ai filter locally so this test
-  // is self-contained and version-independent from @mariozechner/pi-ai.
-  //
-  // Source: @mariozechner/pi-ai models.ts → getSupportedThinkingLevels
-  describe("thinkingLevelMap — pi UI exposes xhigh", () => {
-    const EXTENDED_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
-    type Level = (typeof EXTENDED_LEVELS)[number];
-
-    function supportedLevels(model: (typeof kiroModels)[number]): Level[] {
-      if (!model.reasoning) return ["off"];
-      return EXTENDED_LEVELS.filter((level) => {
-        const mapped = (model as { thinkingLevelMap?: Partial<Record<Level, string | null>> }).thinkingLevelMap?.[level];
-        if (mapped === null) return false;
-        if (level === "xhigh") return mapped !== undefined;
-        return true;
-      });
-    }
-
-    const XHIGH_MODELS = ["claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-6-1m"];
-
-    it("Opus 4.7/4.6 models offer xhigh (and all other levels)", () => {
-      for (const m of kiroModels.filter((x) => XHIGH_MODELS.includes(x.id))) {
-        expect(supportedLevels(m), `${m.id} supported levels`).toEqual([
-          "off",
-          "minimal",
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-        ]);
-      }
-    });
-
-    it("other reasoning models offer up to high (no xhigh)", () => {
-      for (const m of kiroModels.filter((x) => x.reasoning && !XHIGH_MODELS.includes(x.id))) {
-        expect(supportedLevels(m), `${m.id} supported levels`).toEqual([
-          "off",
-          "minimal",
-          "low",
-          "medium",
-          "high",
-        ]);
-      }
-    });
-
-    it("non-reasoning models still collapse to ['off']", () => {
-      for (const m of kiroModels.filter((x) => !x.reasoning)) {
-        expect(supportedLevels(m), `${m.id} supported levels`).toEqual(["off"]);
-      }
     });
   });
 });

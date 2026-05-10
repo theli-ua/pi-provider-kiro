@@ -1,7 +1,11 @@
 // Feature 2: Model Definitions
 
-// Valid Kiro model IDs - API accepts friendly names directly
-export const KIRO_MODEL_IDS = new Set([
+import type { Api, Model } from "@mariozechner/pi-ai";
+import type { KiroModel } from "./api.js";
+
+// Known model IDs that support extended thinking (reasoning)
+const REASONING_MODELS = new Set([
+  "auto",
   "claude-opus-4.7",
   "claude-opus-4.6",
   "claude-opus-4.6-1m",
@@ -10,26 +14,17 @@ export const KIRO_MODEL_IDS = new Set([
   "claude-opus-4.5",
   "claude-sonnet-4.5",
   "claude-sonnet-4",
-  "claude-haiku-4.5",
   "deepseek-3.2",
   "kimi-k2.5",
-  "minimax-m2.1",
-  "minimax-m2.5",
   "glm-5",
   "qwen3-coder-next",
-  "agi-nova-beta-1m",
   "qwen3-coder-480b",
-  "auto",
+  "agi-nova-beta-1m",
 ]);
 
+// Convert pi format (dashes) to Kiro format (dots): claude-sonnet-4-5 -> claude-sonnet-4.5
 export function resolveKiroModel(modelId: string): string {
-  // Convert pi format (dashes) to kiro format (dots): claude-opus-4-6 -> claude-opus-4.6
-  // Only convert digit-dash-digit patterns (version numbers like 4-6 -> 4.6)
-  const kiroId = modelId.replace(/(\d)-(\d)/g, "$1.$2");
-  if (!KIRO_MODEL_IDS.has(kiroId)) {
-    throw new Error(`Unknown Kiro model ID: ${modelId}`);
-  }
-  return kiroId;
+  return modelId.replace(/(\d)-(\d)/g, "$1.$2");
 }
 
 /**
@@ -62,13 +57,42 @@ export function resolveApiRegion(ssoRegion: string | undefined): string {
   return API_REGION_MAP[ssoRegion] ?? ssoRegion;
 }
 
+// Map API model to pi model definition
+const ZERO_COST = Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+
+export function mapKiroModel(model: KiroModel, apiRegion: string): Model<Api> {
+  // Convert Kiro ID (dots) to pi ID (dashes)
+  const piId = model.modelId.replace(/(\d)\.(\d)/g, "$1-$2");
+  const input: ("text" | "image")[] = [];
+  if (model.supportedInputTypes?.includes("TEXT")) input.push("text");
+  if (model.supportedInputTypes?.includes("IMAGE")) input.push("image");
+
+  return {
+    id: piId,
+    name: model.modelName || model.modelId,
+    api: "kiro-api" as const,
+    provider: "kiro" as const,
+    baseUrl: `https://q.${apiRegion}.amazonaws.com/generateAssistantResponse`,
+    reasoning: REASONING_MODELS.has(model.modelId),
+    input,
+    cost: ZERO_COST,
+    contextWindow: model.tokenLimits?.maxInputTokens ?? 200000,
+    maxTokens: model.tokenLimits?.maxOutputTokens ?? 64000,
+  };
+}
+
+// Fetch models from API
+export async function fetchKiroModels(credentials: { access: string }, apiRegion: string): Promise<Model<Api>[]> {
+  const { fetchAvailableModels } = await import("./api.js");
+  const response = await fetchAvailableModels(credentials as any);
+  return response.models.map((m) => mapKiroModel(m, apiRegion));
+}
+
+// === Static fallback models (used when API fetch fails) ===
+
 /**
  * Model availability per API region (allowlist).
- * Source: https://kiro.dev/docs/cli/models/
- *
- * When a new region is added, it must be explicitly listed here with its
- * supported models — unknown regions get no models, forcing a conscious
- * update rather than silently exposing unsupported models.
+ * Used as fallback when API fetch fails.
  */
 const MODELS_BY_REGION: Record<string, Set<string>> = {
   "us-east-1": new Set([
@@ -91,7 +115,6 @@ const MODELS_BY_REGION: Record<string, Set<string>> = {
     "agi-nova-beta-1m",
     "auto",
   ]),
-  // API-verified 2026-04-14 (eu-west-1 IdC token)
   "eu-central-1": new Set([
     "claude-opus-4-7",
     "claude-opus-4-6",
@@ -122,47 +145,44 @@ export function filterModelsByRegion<T extends { id: string }>(models: T[], apiR
 }
 
 const BASE_URL = "https://q.us-east-1.amazonaws.com/generateAssistantResponse";
-const ZERO_COST = Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
-export const kiroModels = [
+// Static fallback model list (used before login or when API fetch fails)
+export const kiroModels: Model<Api>[] = [
+  // Auto — routes to optimal model per task
+  {
+    id: "auto",
+    name: "Auto",
+    api: "kiro-api",
+    provider: "kiro",
+    baseUrl: BASE_URL,
+    reasoning: true,
+    input: ["text", "image"],
+    cost: ZERO_COST,
+    contextWindow: 1000000,
+    maxTokens: 64000,
+  },
   // Claude Opus 4.7
   {
     id: "claude-opus-4-7",
     name: "Claude Opus 4.7",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: true,
-    thinkingLevelMap: { xhigh: "xhigh" },
-    input: ["text", "image"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 1000000,
     maxTokens: 128000,
-    firstTokenTimeout: 180_000,
   },
   // Claude Opus 4.6
   {
     id: "claude-opus-4-6",
     name: "Claude Opus 4.6",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: true,
-    thinkingLevelMap: { xhigh: "xhigh" },
-    input: ["text", "image"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 1000000,
-    maxTokens: 32768,
-  },
-  {
-    id: "claude-opus-4-6-1m",
-    name: "Claude Opus 4.6 (1M) [Deprecated]",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    thinkingLevelMap: { xhigh: "xhigh" },
-    input: ["text", "image"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 1000000,
     maxTokens: 32768,
@@ -171,49 +191,24 @@ export const kiroModels = [
   {
     id: "claude-sonnet-4-6",
     name: "Claude Sonnet 4.6",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 1000000,
     maxTokens: 65536,
-  },
-  {
-    id: "claude-sonnet-4-6-1m",
-    name: "Claude Sonnet 4.6 (1M) [Deprecated]",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 1000000,
-    maxTokens: 65536,
-  },
-  // Claude Opus 4.5
-  {
-    id: "claude-opus-4-5",
-    name: "Claude Opus 4.5",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 200000,
-    maxTokens: 32768,
   },
   // Claude Sonnet 4.5
   {
     id: "claude-sonnet-4-5",
     name: "Claude Sonnet 4.5",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 200000,
     maxTokens: 65536,
@@ -222,11 +217,11 @@ export const kiroModels = [
   {
     id: "claude-sonnet-4",
     name: "Claude Sonnet 4",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 200000,
     maxTokens: 65536,
@@ -235,11 +230,11 @@ export const kiroModels = [
   {
     id: "claude-haiku-4-5",
     name: "Claude Haiku 4.5",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: false,
-    input: ["text", "image"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 200000,
     maxTokens: 65536,
@@ -248,115 +243,64 @@ export const kiroModels = [
   {
     id: "deepseek-3-2",
     name: "DeepSeek 3.2",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: true,
-    input: ["text"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
-    contextWindow: 128000,
-    maxTokens: 8192,
-  },
-  // Kimi (Moonshot AI)
-  {
-    id: "kimi-k2-5",
-    name: "Kimi K2.5",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 200000,
-    maxTokens: 8192,
+    contextWindow: 164000,
+    maxTokens: 64000,
   },
   // MiniMax
   {
     id: "minimax-m2-5",
     name: "MiniMax M2.5",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: false,
-    input: ["text"] as ("text" | "image")[],
+    input: ["text"],
     cost: ZERO_COST,
-    contextWindow: 200000,
-    maxTokens: 8192,
+    contextWindow: 196000,
+    maxTokens: 64000,
   },
   {
     id: "minimax-m2-1",
     name: "MiniMax M2.1",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
     reasoning: false,
-    input: ["text"] as ("text" | "image")[],
+    input: ["text", "image"],
     cost: ZERO_COST,
-    contextWindow: 200000,
-    maxTokens: 8192,
+    contextWindow: 196000,
+    maxTokens: 64000,
   },
   // GLM (Zhipu AI)
   {
     id: "glm-5",
     name: "GLM 5",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text"] as ("text" | "image")[],
+    reasoning: false,
+    input: ["text"],
     cost: ZERO_COST,
-    contextWindow: 128000,
-    maxTokens: 8192,
+    contextWindow: 200000,
+    maxTokens: 64000,
   },
   // Qwen (Alibaba)
   {
     id: "qwen3-coder-next",
     name: "Qwen3 Coder Next",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
+    api: "kiro-api",
+    provider: "kiro",
     baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text"] as ("text" | "image")[],
+    reasoning: false,
+    input: ["text", "image"],
     cost: ZERO_COST,
     contextWindow: 256000,
-    maxTokens: 8192,
-  },
-  {
-    id: "qwen3-coder-480b",
-    name: "Qwen3 Coder 480B",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 128000,
-    maxTokens: 8192,
-  },
-  // AGI Nova
-  {
-    id: "agi-nova-beta-1m",
-    name: "AGI Nova Beta (1M)",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 1000000,
-    maxTokens: 65536,
-  },
-  // Auto — routes to optimal model per task
-  {
-    id: "auto",
-    name: "Auto",
-    api: "kiro-api" as const,
-    provider: "kiro" as const,
-    baseUrl: BASE_URL,
-    reasoning: true,
-    input: ["text", "image"] as ("text" | "image")[],
-    cost: ZERO_COST,
-    contextWindow: 200000,
-    maxTokens: 65536,
+    maxTokens: 64000,
   },
 ];

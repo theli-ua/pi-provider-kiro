@@ -23,13 +23,14 @@ describe("Feature 1: Extension Registration", () => {
     expect(registerProvider.mock.calls[0][0]).toBe("kiro");
   });
 
-  it("registers 4 models", async () => {
+  it("registers static fallback models", async () => {
     const mod = await import("../src/index.js");
     const { pi, registerProvider } = mockPi();
     mod.default(pi);
 
     const config = registerProvider.mock.calls[0][1];
-    expect(config.models).toHaveLength(18);
+    expect(config.models.length).toBeGreaterThan(0);
+    expect(config.models).toEqual(kiroModels);
   });
 
   it("registers OAuth with name 'Kiro (Builder ID / Google / GitHub)'", async () => {
@@ -79,7 +80,7 @@ describe("Feature 1: Extension Registration", () => {
     const config = registerProvider.mock.calls[0][1];
     const models = kiroModels.map((m) => ({ ...m, provider: "kiro", api: "kiro-api", baseUrl: "old" }));
     const creds = { access: "x", refresh: "x", expires: 0, clientId: "", clientSecret: "", region: ssoRegion };
-    const modified = config.oauth.modifyModels(models, creds);
+    const modified = await config.oauth.modifyModels(models, creds);
     expect(modified[0].baseUrl).toBe(`https://q.${expectedApiRegion}.amazonaws.com/generateAssistantResponse`);
   });
 
@@ -91,7 +92,7 @@ describe("Feature 1: Extension Registration", () => {
     const config = registerProvider.mock.calls[0][1];
     const models = kiroModels.map((m) => ({ ...m, provider: "kiro", api: "kiro-api", baseUrl: "old" }));
     const creds = { access: "x", refresh: "x", expires: 0, clientId: "", clientSecret: "", region: "eu-west-1" };
-    const modified = config.oauth.modifyModels(models, creds);
+    const modified = await config.oauth.modifyModels(models, creds);
     const ids = modified.map((m: { id: string }) => m.id);
     expect(modified.length).toBeLessThan(models.length);
     expect(ids).not.toContain("deepseek-3-2");
@@ -115,7 +116,7 @@ describe("Feature 1: Extension Registration", () => {
       },
     ];
     const creds = { access: "x", refresh: "x", expires: 0, clientId: "", clientSecret: "", region: "eu-west-1" };
-    const modified = config.oauth.modifyModels([...kiro, ...codex], creds);
+    const modified = await config.oauth.modifyModels([...kiro, ...codex], creds);
 
     expect(modified).toEqual(
       expect.arrayContaining([
